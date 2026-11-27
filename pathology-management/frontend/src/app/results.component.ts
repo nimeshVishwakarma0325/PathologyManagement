@@ -1,0 +1,23 @@
+import { Component, OnInit, inject } from '@angular/core';
+import { CommonModule } from '@angular/common';
+import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { PathologyApiService } from './pathology-api.service';
+import { TestOrder, TestResult } from './models';
+
+@Component({ standalone: true, imports: [CommonModule, ReactiveFormsModule], template: `
+<div class="page-heading"><div><p class="eyebrow">LABORATORY</p><h1>Result entry</h1><p class="subheading">Complete pending orders and review saved reports.</p></div><span class="counter">{{ pending.length }} pending</span></div>
+<div class="columns"><section class="card form-card"><div class="card-heading"><div><h2>Enter a result</h2><p>Choose a pending patient order</p></div><span class="round-icon">✓</span></div><form [formGroup]="form" (ngSubmit)="save()"><label>Pending order<select formControlName="orderId" (change)="selectedOrder()"><option value="">Choose an order</option><option *ngFor="let o of pending" [value]="o.id">{{ o.orderNumber }} · {{ o.patientName }} · {{ o.testName }}</option></select></label><label>Result value<input formControlName="resultValue" placeholder="Enter result"></label><label>Technician notes<textarea rows="4" formControlName="technicianNotes" placeholder="Optional notes"></textarea></label><button class="primary" [disabled]="saving || form.invalid">{{ saving ? 'Saving…' : 'Save result and complete order' }}</button></form><p class="feedback success" *ngIf="message">{{ message }}</p><p class="feedback error" *ngIf="error">{{ error }}</p></section>
+<section class="card table-card"><div class="card-heading"><div><h2>Completed report</h2><p>Select an order to view its saved result</p></div></div><div class="result-empty" *ngIf="!result">Select a completed order from the list below, or save a new result.</div><div class="report" *ngIf="result"><div class="report-top"><span class="badge done">COMPLETED</span><span class="code">{{ result.orderNumber }}</span></div><h3>{{ result.patientName }}</h3><p class="muted">{{ result.testName }}</p><div class="result-value"><small>RESULT VALUE</small><strong>{{ result.resultValue }}</strong></div><p *ngIf="result.technicianNotes"><small class="muted">TECHNICIAN NOTES</small><br>{{ result.technicianNotes }}</p><small class="muted">Completed {{ result.completedAt | date:'medium' }}</small></div>
+<div class="pending-list"><h3>Pending orders</h3><p *ngIf="pending.length===0" class="muted">No pending orders right now.</p><button *ngFor="let o of pending" class="pending-item" (click)="choose(o)"><span><strong>{{ o.patientName }}</strong><small>{{ o.orderNumber }} · {{ o.testName }}</small></span><span class="arrow">›</span></button></div><div class="pending-list"><h3>Completed today</h3><p *ngIf="completed.length===0" class="muted">No completed orders today yet.</p><button *ngFor="let o of completed" class="pending-item" (click)="view(o)"><span><strong>{{ o.patientName }}</strong><small>{{ o.orderNumber }} · {{ o.testName }}</small></span><span class="badge done">VIEW</span></button></div></section></div>` })
+export class ResultsComponent implements OnInit {
+  private api=inject(PathologyApiService); private fb=inject(FormBuilder);
+  form=this.fb.group({orderId:['',Validators.required],resultValue:['',[Validators.required,Validators.maxLength(255)]],technicianNotes:['',[Validators.maxLength(2000)]]});
+  pending:TestOrder[]=[]; completed:TestOrder[]=[]; result:TestResult|null=null; saving=false; message=''; error='';
+  ngOnInit(){this.load();}
+  load(){this.api.pendingOrders().subscribe({next:x=>this.pending=x,error:e=>this.error=this.messageOf(e)});this.api.todayOrders().subscribe({next:x=>this.completed=x.filter(o=>o.status==='COMPLETED'),error:e=>this.error=this.messageOf(e)});}
+  view(o:TestOrder){this.api.result(o.id).subscribe({next:r=>this.result=r,error:e=>this.error=this.messageOf(e)});}
+  choose(o:TestOrder){this.form.patchValue({orderId:String(o.id)});this.result=null;}
+  selectedOrder(){this.result=null;}
+  save(){if(this.form.invalid)return;this.saving=true;this.message='';this.error='';const v=this.form.getRawValue();this.api.addResult(Number(v.orderId),{resultValue:v.resultValue!,technicianNotes:v.technicianNotes??''}).subscribe({next:r=>{this.result=r;this.message='Result saved and order marked completed.';this.saving=false;this.form.patchValue({orderId:'',resultValue:'',technicianNotes:''});this.load();},error:e=>{this.error=this.messageOf(e);this.saving=false;}});}
+  private messageOf(e:any){return e.error?.message??'Could not connect to the server. Check that the backend is running.';}
+}
